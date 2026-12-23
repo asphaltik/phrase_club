@@ -1,0 +1,86 @@
+<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Phrase Club · IELTS Writing</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6f0;color:#222337;font:16px system-ui;overflow-x:hidden}main{max-width:455px;margin:auto;padding:20px;display:flex;flex-direction:column;gap:18px;min-height:min(100svh,880px)}header,footer,section{display:flex;align-items:center;justify-content:space-between;gap:10px}button{font:inherit;color:inherit;cursor:pointer;border:none;background:none;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}header{font-weight:800;letter-spacing:-.8px;font-size:21px}header b{color:#554bda;font-size:27px;vertical-align:-2px}header button,dialog button{background:white;border:1px solid #deddd7;border-radius:30px;font-size:14px;font-weight:600;padding:11px 15px}small{color:#68687a;font-weight:600}h1{font-size:26px;margin:3px 0;letter-spacing:-1px}nav{display:flex;gap:5px;margin-top:10px}i{height:6px;border-radius:8px;flex:1;background:#dfdfdb}article{position:relative;flex:1;display:flex;min-height:320px}#card{touch-action:pan-y;display:flex;flex-direction:column;align-items:center;justify-content:space-between;width:100%;border-radius:32px;background:#574ada;color:white;padding:23px 20px;box-shadow:0 6px #d4d0f9;user-select:none}#card.back{background:#e2dfff;color:#2d275c}#card section{width:100%;font-size:12px;letter-spacing:1px;font-weight:700}#card span{background:#ffffff30;padding:7px 12px;border-radius:20px}strong{font: bold clamp(27px,8vw,38px)/1.14 Georgia;letter-spacing:-.8px;display:block;text-wrap:balance}em{font:16px/1.42 system-ui;display:block;margin:16px auto 0;max-width:320px}#hint{font-size:14px;opacity:.85}svg{width:138px;height:clamp(72px,15vh,144px);margin:8px}#undo{font-size:14px;padding:10px}#undo:disabled{opacity:.42}footer button{border-radius:20px;font-weight:650;font-size:16px;padding:19px 0;flex:1;background:#ffded5;color:#8f3726}footer button+button{background:#c5f299;color:#204421}aside{text-align:center;font-size:13px;color:#68687a}dialog{border:none;border-radius:25px;width:min(92%,420px);color:inherit}dialog::backdrop{background:#17153177}p{border-top:1px solid #eee;padding-top:12px}p button{text-align:left;border:none;padding:5px}p span{display:block;color:#656179;font-weight:400;margin-top:5px}@media(max-height:700px){main{gap:11px;padding:12px 16px}#card{padding:15px}article{min-height:275px}svg{height:68px}strong{font-size:26px}}
+main{gap:12px}#browse{padding:9px;color:#5149b5;font-weight:600}nav{gap:2px}h1{font-size:23px}#dir{white-space:nowrap}strong{overflow-wrap:anywhere}#num{font-size:12px;letter-spacing:0;text-align:right;max-width:76%}dialog{max-height:85svh}dialog section{position:sticky;top:-16px;background:white;padding:10px 0}p button{width:100%;font-size:16px}p button:hover{background:#f2efff}svg{height:clamp(60px,12vh,112px)}#card{padding:18px}article{min-height:290px}</style>
+<div id="statusBar" style="text-align:center;padding:10px;font:14px system-ui">Загружаю колоды…</div><main style="display:none"><header><div><b>✳</b> Phrase Club</div><button id=list>Колоды ☰</button></header>
+<div><section><div><small id="topic"></small><h1></h1></div><button id=dir style="padding:12px;font-weight:650;background:#e8e5fc;border-radius:14px;color:#483fa9">EN ⇄ RU</button></section>
+<section><small id=count></small><button disabled id=undo>↶ Отменить</button></section><nav></nav></div>
+<article><button id=card><section><span id=lang></span><div id=num></div></section>
+<svg viewBox="0 0 160 125" fill="#ffdf72" stroke="#262140" stroke-width="2.5" stroke-linejoin="round"><g transform="rotate(-12 80 60)"><path d="M80 5Q85 5 97 38L135 42Q143 44 112 74L119 111Q118 118 80 96L46 115Q38 117 48 73L21 48Q16 41 62 38Q75 6 80 5Z"/><g fill="#262140"><ellipse cx="70" cy="56" rx="2" ry="6"/><ellipse cx="90" cy="56" rx="2" ry="6"/></g><path d="M67 70Q80 89 94 70" fill="none" stroke-linecap="round"/></g><path fill="white" stroke="none" d="M25 5q0 15 13 16Q25 23 25 37Q23 22 11 21Q24 19 25 5M140 74q0 11 11 12Q140 87 140 99Q138 87 129 86Q139 84 140 74"/></svg>
+<div style="margin:auto 0 26px"><strong></strong><em></em></div><div id=hint></div></button></article>
+<footer><button id=again>← Повторить</button><button id=yes>Знаю →</button></footer><aside>Смахни карточку влево или вправо</aside><button id="browse">Все фразы колоды →</button></main>
+<dialog><section><h1>Все фразы</h1><button onclick="this.closest('dialog').close()">Закрыть</button></section><div id=rows></div></dialog>
+<script src="https://telegram.org/js/telegram-web-app.js"></script><script>
+
+const API='PASTE_EXEC_URL_HERE'
+const tg=window.Telegram?.WebApp
+const statusBar=document.querySelector('#statusBar')
+async function api(extra={}){
+ const response=await fetch(API,{method:'POST',credentials:'omit',body:JSON.stringify({auth:tg.initData,...extra})})
+ const result=await response.json()
+ if(result.error)throw Error()
+ return result
+}
+async function run(){
+ if(!tg?.initData){statusBar.textContent='Открой «Карточки» в меню @phrase_club_bot';return}
+ tg.ready();tg.expand();tg.disableVerticalSwipes?.()
+ const {decks,keys,saved,version}=await api()
+ if(!decks.length){statusBar.textContent='Заполни первые три столбца на листе Cards';return}
+ const names=decks.map(d=>d[0]),sets=decks.map(d=>d[1])
+ let v=version,busy=false,pending=null,failed=false,initial=true
+ async function sync(){
+ if(initial||failed)return
+ pending=JSON.parse(JSON.stringify({keys,states,k,rev}))
+ if(busy)return
+ busy=true
+ statusBar.textContent='Сохраняю…'
+ try{while(pending){let save=pending;pending=null;v=(await api({save,version:v})).version}
+ statusBar.textContent='Прогресс сохранён ✓'
+ }catch{failed=true;statusBar.textContent='Не удалось сохранить. Закрой и заново открой приложение.'}
+ finally{busy=false}
+ }
+const q=s=>document.querySelector(s),card=q('#card'),dir=q('#dir'),undo=q('#undo'),dg=q('dialog');
+let states={},k=0,data,all,deck=[],pos=0,miss=[],hist=[],rev=0,back=false,done=false;
+function load(j){
+k=j;data=sets[k];all=data.map((_,i)=>i);
+let z=states[k]||{};deck=z.deck||all;pos=z.pos||0;hist=z.hist||[];miss=z.miss||[];back=false;
+q('h1').textContent=names[k];q('#topic').textContent='IELTS Writing'+(/Essay$/.test(names[k])?' · Task 2':/Letter$/.test(names[k])?' · Task 1':'');render()}
+function render(){
+states[k]={deck,pos,miss,hist};
+sync()
+done=pos===deck.length;let n=deck[pos],side=rev^back;
+card.classList.toggle('back',back);undo.disabled=!hist.length;
+q('#count').textContent=done?'Раунд завершён':'Карточка '+(pos+1)+' из '+deck.length;
+q('nav').innerHTML=deck.map((v,i)=>'<i style="background:'+(i<pos?(miss.includes(v)?'#f5a38c':'#82be58'):i===pos?'#574ada':'')+'"></i>').join('');
+q('#lang').textContent=done?'ИТОГИ':side?'RU':'EN';q('#num').textContent=done?'✓':data[n][2];
+q('strong').textContent=done?'Знаю '+(pos-miss.length)+' из '+pos:data[n][side];
+q('strong').style.fontSize=q('strong').textContent.length>48?'clamp(21px,6vw,27px)':'';q('em').textContent=done?(miss.length?'Осталось повторить — '+miss.length:'Все фразы знакомы!'):back?(data[n][3]||''):'';
+q('#hint').textContent=done?'Начать заново ↻':back?'↻  Вернуться к фразе':'↻  Коснись, чтобы перевернуть';
+q('#again').hidden=done&&!miss.length;q('#again').textContent=done?'Повторить '+miss.length:'← Повторить';q('#yes').textContent=done?'Все заново':'Знаю →';
+q('aside').textContent=done?names[k]:'Смахни карточку влево или вправо';
+dir.textContent=rev?'RU ⇄ EN':'EN ⇄ RU'}
+function start(d){deck=d;pos=0;miss=[];hist=[];back=false;render()}
+function rate(ok){if(done)return start(ok?all:miss);hist.push(ok);if(!ok)miss.push(deck[pos]);pos++;back=false;render();card.animate([{opacity:.4,transform:'translateX('+(ok?-25:25)+'px)'},{}],{duration:190})}
+undo.onclick=()=>{if(!hist.pop())miss.pop();pos--;back=false;render()};
+dir.onclick=()=>{rev^=1;back=false;render()};q('#again').onclick=()=>rate(false);q('#yes').onclick=()=>rate(true);
+let x=null,drag=false;
+card.onpointerdown=e=>{drag=false;x=e.clientX;card.setPointerCapture(e.pointerId)};
+card.onpointermove=e=>{if(x===null||done)return;let d=e.clientX-x;card.style.transform='translateX('+d*.45+'px) rotate('+d*.04+'deg)'};
+card.onpointercancel=()=>{x=null;card.style.transform=''};
+card.onpointerup=e=>{let d=e.clientX-x;card.onpointercancel();if(!done&&Math.abs(d)>55){drag=true;rate(d>0)}};
+card.onclick=e=>{if(drag&&e.detail)return;if(done)return start(all);back=!back;render();card.animate([{transform:'scaleX(.78)'},{}],{duration:170})};
+
+function menu(title,items,choose){
+dg.querySelector('h1').textContent=title;q('#rows').replaceChildren();
+items.forEach(([a,b],i)=>{let p=document.createElement('p'),btn=document.createElement('button'),sub=document.createElement('span');btn.textContent=a;sub.textContent=b;btn.append(sub);p.append(btn);btn.onclick=()=>{dg.close();choose(i)};q('#rows').append(p)});dg.showModal();dg.scrollTop=0}
+q('#list').onclick=()=>menu('Колоды',names.map((a,i)=>[a+(i===k?' ✓':''),sets[i].length+' карт. · '+(states[i]?.pos||0)+' из '+(states[i]?.deck.length||sets[i].length)+' в раунде']),load);
+q('#browse').onclick=()=>menu('Начать с фразы',data,i=>{if(!pos||done||confirm('Начать новый раунд с этой фразы?'))start(all.slice(i).concat(all.slice(0,i)))});
+
+if(saved){
+ keys.forEach((key,i)=>{const prev=saved.keys.indexOf(key);if(prev>=0&&saved.states[prev])states[i]=saved.states[prev]})
+ k=Math.max(0,keys.indexOf(saved.keys[saved.k]));rev=saved.rev||0
+}
+load(k);initial=false;statusBar.textContent='Phrase Club · '+sets.flat().length+' карт.';q('main').style.display='flex'
+}
+run().catch(()=>{statusBar.textContent='Нет доступа или связи с таблицей. Открой приложение заново через меню бота.'})
+</script></html>
