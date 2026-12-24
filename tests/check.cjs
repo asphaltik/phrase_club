@@ -27,6 +27,60 @@ function backend() {
   assert.throws(() => context.check_(signed(4000),props));
   assert.throws(() => context.check_(valid.replace("A+B","A+C"),props));
   assert.throws(() => context.check_(valid+"&user=x",props));
+  // End-to-end handler checks with a local, in-memory sheet.
+  assert.throws(() => context.check_(signed(310),props));
+  props.BOOK = "fixture";
+  const progress = [["",""]];
+  const cache = {};
+  let reads = 0, writes = 0;
+  Object.assign(context.Utilities, {
+    getUuid:crypto.randomUUID,
+    base64EncodeWebSafe:v=>Buffer.from(v).toString("base64url")+"=",
+    Charset:{UTF_8:"utf8"}, DigestAlgorithm:{SHA_256:"sha256"},
+    computeDigest:(alg,val)=>crypto.createHash(alg).update(val).digest()
+  });
+  context.PropertiesService = {getScriptProperties:()=>({
+    getProperties:()=>({...props}), getProperty:k=>props[k], setProperty:(k,v)=>props[k]=v
+  })};
+  context.LockService = {getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})};
+  context.CacheService = {getScriptCache:()=>({get:k=>cache[k],put:(k,v)=>cache[k]=v})};
+  context.ContentService = {MimeType:{},createTextOutput:t=>({setMimeType:()=>JSON.parse(t)})};
+  const sheet = {getLastRow:()=>3,getRange:()=>({getDisplayValues:()=>[
+    ["Тест","one","один","",""],["Тест","two","два","",""]
+  ]})};
+  const log = {getRange:id=>({
+    getValues:()=>id==="A1:B1"?[["Версия","Состояние тренировки"]]:progress,
+    setValues:rows=>{writes++;progress[0]=rows[0];}
+  })};
+  context.SpreadsheetApp = {flush(){},openById(){
+    reads++;
+    return {getSheetByName:n=>n==="Cards"?sheet:log};
+  }};
+  const post = input => {
+    const contents = JSON.stringify(input);
+    return context.doPost({postData:{contents},contentLength:Buffer.byteLength(contents)});
+  };
+  assert(post({auth:signed(600)}).error);
+  assert(post({auth:valid,extra:1}).error);
+  assert.equal(reads,0);
+  const {keys,session,version} = post({auth:valid});
+  assert(session && keys.length===1 && version===0);
+  const round = {pos:1,deck:[0,1],hist:[false],miss:[0]};
+  const save = {states:{0:round},keys,k:0,rev:false};
+  const request = {session,version,save};
+  assert(post({session}).error);
+  assert(post({auth:valid,save,version}).error);
+  for(const bad of [{pos:9},{hist:[1]},{deck:[1,1]},{deck:[0,2]},{miss:[]},{extra:true}]) {
+    assert(post({...request,save:{...save,states:{0:{...round,...bad}}}}).error);
+  }
+  assert.equal(reads,1);
+  assert.equal(post(request).version,1);
+  assert(post(request).error);
+  assert.deepEqual(post({auth:valid}).saved,save);
+  const id = Object.keys(props).find(k=>k.startsWith("TRAIN_"));
+  props[id]=JSON.stringify({...JSON.parse(props[id]),until:0});
+  assert(post({...request,version:1}).error);
+  assert.equal(writes,1);
 }
 
 async function frontend(mode, saved = null) {
@@ -52,8 +106,12 @@ async function frontend(mode, saved = null) {
     fetch: async (_,options) => {
       calls++;
       const req = JSON.parse(options.body);
-      if (req.save) saved = req.save;
-      return {ok:true,json:async()=>({saved,version:1,keys:["one"],decks:[["Test",[["a","б","",""],["b","в","",""]]]]})};
+      if (req.save) {
+        assert.equal(req.session,"write-only");
+        assert.equal(req.auth,undefined);
+        saved = req.save;
+      } else assert.equal(req.auth,"sample");
+      return {ok:true,json:async()=>({saved,session:"write-only",version:1,keys:["one"],decks:[["Test",[["a","б","",""],["b","в","",""]]]]})};
     }
   };
   select("#info").querySelector = element;
