@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang=ru>
 <meta charset=utf-8>
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://telegram.org/js/telegram-web-app.js; connect-src https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name=viewport content="width=device-width, initial-scale=1">
 <title>Phrase Club · Карточки для Telegram</title>
 <link rel="stylesheet" href="style.css">
@@ -71,7 +73,7 @@
 <dialog>
 <section>
 <h1>Все фразы</h1>
-<button onclick="this.closest('dialog').close()">Закрыть</button>
+<button id="closeMenu">Закрыть</button>
 </section>
 <div id=rows>
 </div>
@@ -81,7 +83,7 @@
 </script>
 <script src="demo.js">
 </script>
-<script src="app.js">
+<script src="app.js?v=2">
 </script>
 </body>
 </html>
