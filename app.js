@@ -33,10 +33,15 @@ async function boot() {
   tg.ready();
   tg.expand();
   if (!tg.initData) throw Error("Telegram");
+  // В новой версии данные входа нужны только для чтения колод.
+  // Пока владелец не обновил Apps Script, поддерживаем прежний ответ без session.
+  let session;
   async function request(extra = {}) {
+    const payload = session ? {session, ...extra} : {auth: tg.initData, ...extra};
     const response = await fetch(CONFIG.api, {
       method: "POST", credentials: "omit", referrerPolicy: "no-referrer",
-      body: JSON.stringify({auth: tg.initData, ...extra})
+      cache: "no-store",
+      body: JSON.stringify(payload)
     });
     if (!response.ok) throw Error("HTTP");
     const result = await response.json();
@@ -44,7 +49,9 @@ async function boot() {
     return result;
   }
 
-  const {decks, keys, saved, version} = await request();
+  const opened = await request();
+  const {decks, keys, saved, version} = opened;
+  session = opened.session;
   if (!decks.length) {
     info.textContent = "Заполни первые три столбца на листе Cards.";
     return;
@@ -80,6 +87,8 @@ function saveQueue(request, version) {
 
 function train(decks, keys, saved, save) {
   const card = $("#card"), dialog = $("dialog");
+  const closeMenu = $("#closeMenu");
+  if (closeMenu) closeMenu.onclick = () => dialog.close();
   const states = {};
   let current = 0, reverse = false, flipped = false, round;
   if (saved) {
