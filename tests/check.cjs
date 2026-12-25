@@ -29,8 +29,8 @@ function backend() {
   assert.throws(() => context.check_(valid+"&user=x",props));
   // End-to-end handler checks with a local, in-memory sheet.
   assert.throws(() => context.check_(signed(310),props));
-  props.BOOK = "fixture";
-  const progress = [["",""]];
+
+
   const cache = {};
   let reads = 0, writes = 0;
   Object.assign(context.Utilities, {
@@ -40,40 +40,65 @@ function backend() {
     computeDigest:(alg,val)=>crypto.createHash(alg).update(val).digest()
   });
   context.PropertiesService = {getScriptProperties:()=>({
-    getProperties:()=>({...props}), getProperty:k=>props[k], setProperty:(k,v)=>props[k]=v
+    getProperties:()=>({...props}), getProperty:k=>props[k], setProperty:(k,v)=>props[k]=v,
+    deleteProperty:k=>delete props[k],setProperties:o=>Object.assign(props,o)
   })};
-  context.LockService = {getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})};
+  context.LockService = {getScriptLock:()=>({waitLock(){},tryLock:()=>true,releaseLock(){}})};
   context.CacheService = {getScriptCache:()=>({get:k=>cache[k],put:(k,v)=>cache[k]=v})};
   context.ContentService = {MimeType:{},createTextOutput:t=>({setMimeType:()=>JSON.parse(t)})};
-  const sheet = {getLastRow:()=>3,getRange:()=>({getDisplayValues:()=>[
-    ["Тест","one","один","",""],["Тест","two","два","",""]
-  ]})};
-  const log = {getRange:id=>({
-    getValues:()=>id==="A1:B1"?[["Версия","Состояние тренировки"]]:progress,
-    setValues:rows=>{writes++;progress[0]=rows[0];}
-  })};
-  context.SpreadsheetApp = {flush(){},openById(){
-    reads++;
-    return {getSheetByName:n=>n==="Cards"?sheet:log};
+  const manifest = JSON.parse(read("apps-script/appsscript.json"));
+  assert.deepEqual(manifest.oauthScopes,["https://www.googleapis.com/auth/drive.file"]);
+  assert.equal(manifest.dependencies.enabledAdvancedServices[0].serviceId,"sheets");
+  const book={};
+  let created=0;
+  context.Sheets = {Spreadsheets:{
+    create:()=>{created++;return {spreadsheetId:"fixture"};},
+    Values:{
+      get(id,range) {
+        assert.equal(id,"fixture");
+        reads++;
+        const [name,cell]=range.split("!");
+        return {values:(book[name]||[]).slice(cell.startsWith("A2")?1:0)};
+      },
+      update({values},id,range,options) {
+        assert.equal(id,"fixture");
+        assert.equal(options.valueInputOption,"RAW");
+        if(range==="Progress!A2:B2"){ writes++;book.Progress[1]=values[0]; }
+        else book[range.split("!")[0]]=values;
+      }
+    }
   }};
+  delete props.BOOK;
+  delete props.OWNER;
+  context.createPrivateBook();
+  context.createPrivateBook();
+  assert.equal(created,1);
+  assert.equal(book.Cards.length,6);
+  assert.equal(props.READY,"1");
+  reads=0;
   const post = input => {
     const contents = JSON.stringify(input);
     return context.doPost({postData:{contents},contentLength:Buffer.byteLength(contents)});
   };
   assert(post({auth:signed(600)}).error);
   assert(post({auth:valid,extra:1}).error);
+  assert.deepEqual(post({auth:valid}),{setupId:"99"});
+  assert.equal(props.OWNER,undefined);
+  props.OWNER="98";
+  assert(post({auth:valid}).error);
+  props.OWNER="99";
   assert.equal(reads,0);
   const {keys,session,version} = post({auth:valid});
-  assert(session && keys.length===1 && version===0);
+  assert(session && keys.length===2 && version===0);
   const round = {pos:1,deck:[0,1],hist:[false],miss:[0]};
   const save = {states:{0:round},keys,k:0,rev:false};
   const request = {session,version,save};
   assert(post({session}).error);
   assert(post({auth:valid,save,version}).error);
-  for(const bad of [{pos:9},{hist:[1]},{deck:[1,1]},{deck:[0,2]},{miss:[]},{extra:true}]) {
+  for(const bad of [{pos:9},{hist:[1]},{deck:[1,1]},{deck:[0,3]},{miss:[]},{extra:true}]) {
     assert(post({...request,save:{...save,states:{0:{...round,...bad}}}}).error);
   }
-  assert.equal(reads,1);
+  assert.equal(reads,2);
   assert.equal(post(request).version,1);
   assert(post(request).error);
   assert.deepEqual(post({auth:valid}).saved,save);
@@ -106,6 +131,7 @@ async function frontend(mode, saved = null) {
     fetch: async (_,options) => {
       calls++;
       const req = JSON.parse(options.body);
+      if (mode==="setup") return {ok:true,json:async()=>({setupId:"99"})};
       if (req.save) {
         assert.equal(req.session,"write-only");
         assert.equal(req.auth,undefined);
@@ -116,9 +142,10 @@ async function frontend(mode, saved = null) {
   };
   select("#info").querySelector = element;
   vm.runInNewContext(read("config.js")+read("demo.js")+
-    (mode==="live" ? 'CONFIG.site="'+site+'";CONFIG.api="https://script.google.com/macros/s/test/exec";' : "")+
+    (["live","setup"].includes(mode) ? 'CONFIG.site="'+site+'";CONFIG.api="https://script.google.com/macros/s/test/exec";' : "")+
     read("app.js"), context);
   await new Promise(resolve => setImmediate(resolve));
+  if (mode==="setup") {assert.match(select("#info").textContent,/99.*OWNER/);return;}
   if (mode==="blocked") {
     assert.match(select("#info").textContent,/config/);
     assert.equal(calls,0);
@@ -148,4 +175,4 @@ async function frontend(mode, saved = null) {
   assert.equal(calls,0);
 }
 backend();
-Promise.all(["demo","blocked","live"].map(mode=>frontend(mode))).then(()=>console.log("OK"));
+Promise.all(["demo","blocked","live","setup"].map(mode=>frontend(mode))).then(()=>console.log("OK"));
