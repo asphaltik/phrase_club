@@ -50,6 +50,10 @@ async function boot() {
   }
 
   const opened = await request();
+  if (opened.setupId) {
+    info.textContent = "Твой Telegram ID — " + opened.setupId + ". Если это твой проект, сохрани этот номер в свойстве OWNER в Apps Script и заново открой приложение.";
+    return;
+  }
   const {decks, keys, saved, version} = opened;
   session = opened.session;
   if (!decks.length) {
