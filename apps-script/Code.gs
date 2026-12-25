@@ -1,45 +1,99 @@
+// Fresh install. Use the adjacent appsscript.json and a new standalone project.
 function props_(){return PropertiesService.getScriptProperties()}
-function bot_(method,body){
-  let r;
-  try {r=JSON.parse(UrlFetchApp.fetch('https://api.telegram.org/bot'+props_().getProperty('BOT_TOKEN')+'/'+method,{method:'post',followRedirects:false,contentType:'application/json',payload:JSON.stringify(body||{}),muteHttpExceptions:true}).getContentText())}catch(e){throw Error('Проверь BOT_TOKEN и доступ к Telegram')}
-  if(!r.ok) throw Error(method+' не выполнен. Проверь токен, адрес сайта и отсутствие webhook.')
-  return r.result
+
+function createPrivateBook() {
+  const lock=LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const store=props_();
+    if (!store.getProperty('BOT_TOKEN')) throw Error('Добавь BOT_TOKEN в свойства скрипта.');
+    let id=store.getProperty('BOOK');
+    if (!id) {
+      const book=Sheets.Spreadsheets.create({
+        properties:{title:'Phrase Club · Private'},
+        sheets:['Cards','Progress'].map((title,i)=>({
+          properties:{title,gridProperties:{rowCount:i?10:10001,columnCount:i?2:5,frozenRowCount:1}}
+        }))
+      });
+      id=book.spreadsheetId;
+      store.setProperties({BOOK:id,PC_SETUP:id});
+    }
+    // Retry an interrupted setup only for our newly created file. Never replace existing rows.
+    if (store.getProperty('PC_SETUP')===id && store.getProperty('READY')!=='1') {
+      if (!readRows_(id,'Cards!A:E',5).length) writeRaw_(id,'Cards!A1:E6',sampleCards_());
+      if (!readRows_(id,'Progress!A:B',2).length)
+        writeRaw_(id,'Progress!A1:B1',[['Версия','Состояние тренировки']]);
+      readProgress_(id);
+      require_(cards_(id).keys.length>0);
+      store.setProperty('READY','1');
+      store.deleteProperty('PC_SETUP');
+    }
+    if (store.getProperty('READY')!=='1') throw Error('Используй новый проект без старых свойств.');
+    console.log('https://docs.google.com/spreadsheets/d/'+id+'/edit');
+  } finally {lock.releaseLock();}
 }
-// 1. Проверяем настройки и выдаём временный код.
-function prepare(){
-  const p=props_()
-  const match=(p.getProperty('SHEET_URL')||'').trim().match(/spreadsheets\/d\/([a-zA-Z0-9_-]+)/)
-  if(!match) throw Error('В SHEET_URL вставь ссылку на личную Google Таблицу')
-  if(!p.getProperty('BOT_TOKEN'))throw Error('Добавь BOT_TOKEN в свойства скрипта')
-  const ss=SpreadsheetApp.openById(match[1])
-  const sheet = ss.getSheetByName('Cards')
-  if(!sheet || sheet.getLastRow()<2) throw Error('Нужен лист Cards с заголовками и хотя бы одной карточкой')
-  const bot = bot_('getMe')
-  if(p.getProperty('OWNER'))throw Error('Бот уже привязан')
-  const code=Utilities.getUuid()
-  p.setProperties({BOOK:ss.getId(),PAIR:digest_(code),UNTIL:String(Date.now()+600000)})
-  console.log('Отправь @'+bot.username+' в личном чате в течение 10 минут отдельным сообщением, затем запусти connect.\n\n'+code)
+
+function sampleCards_() {
+  return [
+  [
+    "Колода",
+    "Фраза на английском",
+    "Перевод",
+    "Тема",
+    "Пример"
+  ],
+  [
+    "В дороге",
+    "Is this seat taken?",
+    "Здесь занято?",
+    "В поезде",
+    "Excuse me, is this seat taken?"
+  ],
+  [
+    "В дороге",
+    "A return ticket",
+    "Билет туда и обратно",
+    "На вокзале",
+    "A return ticket to York, please."
+  ],
+  [
+    "В дороге",
+    "Get off",
+    "Выйти из транспорта",
+    "В автобусе",
+    "We get off at the next stop."
+  ],
+  [
+    "В кофейне",
+    "To go",
+    "С собой",
+    "Заказ",
+    "One flat white to go, please."
+  ],
+  [
+    "В кофейне",
+    "Keep the change",
+    "Сдачи не надо",
+    "Оплата",
+    "Thanks, keep the change."
+  ]
+];
 }
-// 2. Сохраняем ID отправителя кода из личного чата.
-function connect(){
- const p=props_(),code=p.getProperty('PAIR')
- if(!code||!(Date.now()<Number(p.getProperty('UNTIL')))||p.getProperty('OWNER'))throw Error('Проверь привязку или повтори prepare')
- const m=bot_('getUpdates',{limit:100}).map(x=>x.message).find(m=>m&&m.chat.type==='private'&&typeof m.text==='string'&&m.text.length===36&&digest_(m.text)===code&&!m.from.is_bot)
- if(!m)throw Error('Код не найден. Отправь только код в личный чат бота.')
- p.setProperty('OWNER',String(m.from.id));p.deleteProperty('PAIR');p.deleteProperty('UNTIL')
- bot_('sendMessage',{chat_id:m.from.id,text:'Аккаунт привязан к Phrase Club ⭐'})
+function readRows_(id,range,width){
+  const values=Sheets.Spreadsheets.Values.get(id,range,{valueRenderOption:'FORMATTED_VALUE'}).values||[];
+  return values.map(row=>Array.from({length:width},(_,i)=>String(row[i]??'')));
 }
-// 3. Показываем кнопку только в личном чате владельца.
-function activate(){
- const p=props_(),url=(p.getProperty('APP_URL')||'').trim(),id=p.getProperty('OWNER')
- if(!id)throw Error('Сначала запусти connect')
- if(!/^https:\/\/[a-z0-9-]+\.github\.io\/(?:[a-z0-9_.-]+\/)*$/i.test(url))throw Error('Проверь APP_URL. Нужен адрес GitHub Pages со слешем в конце.')
- bot_('setChatMenuButton',{chat_id:Number(id),menu_button:{type:'web_app',text:'Карточки',web_app:{url}}})
- bot_('sendMessage',{chat_id:id,text:'Открой «Карточки» в меню чата.'})
+function writeRaw_(id,range,values){
+  Sheets.Spreadsheets.Values.update({values},id,range,{valueInputOption:'RAW'});
+}
+function readProgress_(id){
+  const rows=readRows_(id,'Progress!A1:B2',2);
+  require_(rows.length && rows[0].join('|')==='Версия|Состояние тренировки');
+  return rows[1]||['',''];
 }
 // Сверяем подпись Telegram, срок действия и владельца до чтения таблицы.
-function check_(raw,p){
- if(typeof raw!=='string'||!raw||raw.length>16384||!p.OWNER||!p.BOT_TOKEN)throw Error()
+function telegramId_(raw,p){
+ if(typeof raw!=='string'||!raw||raw.length>16384||!p.BOT_TOKEN)throw Error()
  const a=Object.create(null)
  raw.split('&').forEach(pair=>{
    const i=pair.indexOf('='),decode=x=>decodeURIComponent(x.replace(/\+/g,' '))
@@ -56,7 +110,13 @@ function check_(raw,p){
  let diff=0
  for(let i=0;i<64;i++) diff|=hash.charCodeAt(i)^h.charCodeAt(i)
  const age=Date.now()/1000-Number(a.auth_date)
- if(diff||!(age>=-30&&age<300)||String(JSON.parse(a.user).id)!==p.OWNER)throw Error()
+ if(diff||!(age>=-30&&age<300))throw Error()
+ const user=JSON.parse(a.user)
+ require_(Number.isSafeInteger(user.id) && user.id>0 && !user.is_bot)
+ return String(user.id)
+}
+function check_(raw,p){
+ require_(p.OWNER && telegramId_(raw,p)===p.OWNER)
 }
 // Проверки выполняются до сохранения. В таблицу попадает только JSON состояния.
 function require_(ok) { if (!ok) throw Error('Rejected'); }
@@ -129,10 +189,9 @@ function limit_(write) {
   require_(count < (write ? 120 : 15));
   cache.put(key, String(count+1), 65);
 }
-function cards_(ss) {
-  const sheet = ss.getSheetByName('Cards');
-  require_(sheet && sheet.getLastRow() <= 10001);
-  const rows = sheet.getRange(2,1,Math.max(1,sheet.getLastRow()-1),5).getDisplayValues();
+function cards_(id) {
+  const rows=readRows_(id,'Cards!A2:E',5);
+  require_(rows.length<=10000);
   const groups = new Map();
   for (const row of rows) {
     const [name,...card] = row.map(v=>v.trim());
@@ -155,7 +214,12 @@ function doPost(e) {
     const write = Object.prototype.hasOwnProperty.call(req, 'save');
     fields_(req, write ? 'session save version' : 'auth');
     const p = props_().getProperties();
-    require_(p.BOOK && p.OWNER && p.BOT_TOKEN);
+    require_(p.READY==="1" && p.BOOK && p.BOT_TOKEN);
+    // No automatic first-visitor binding. Only the script editor can set OWNER.
+    if (!p.OWNER) {
+      require_(!write);
+      return out({setupId:telegramId_(req.auth,p)});
+    }
     let json;
     if (write) {
       const session = session_(p,req.session);
@@ -170,24 +234,15 @@ function doPost(e) {
     require_(lock.tryLock(4000));
     try {
       limit_(write);
-      const ss = SpreadsheetApp.openById(p.BOOK);
-      let prog = ss.getSheetByName('Progress');
-      if (!prog && !write) {
-        prog = ss.insertSheet('Progress');
-        prog.appendRow(['Версия','Состояние тренировки']);
-      }
-      require_(prog && prog.getRange('A1:B1').getValues()[0].join('|') === 'Версия|Состояние тренировки');
-      const row = prog.getRange('A2:B2');
-      const [v,old] = row.getValues()[0];
+      const [v,old] = readProgress_(p.BOOK);
       const version = Number(v);
       require_(Number.isSafeInteger(version) && version>=0);
       if (write) {
         require_(version === req.version);
-        row.setValues([[version+1,json]]);
-        SpreadsheetApp.flush();
+        writeRaw_(p.BOOK,'Progress!A2:B2',[[version+1,json]]);
         return out({version:version+1});
       }
-      const {decks,keys,sizes} = cards_(ss);
+      const {decks,keys,sizes} = cards_(p.BOOK);
       let saved = null;
       if (old) {
         try {
